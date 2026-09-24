@@ -84,7 +84,7 @@ multiProjDegrees = (IdealList, tuple) -> (
             (-1)^(random(0,1))*random(kk, Height => 10) * i)), S)))));
 
     dimZero := groebnerBasis(H + K + L + P, Strategy => "F4");
-    multiProjDegs := numColumns basis(cokernel leadTerm dimZero); --test
+    multiProjDegs := numColumns basis(cokernel leadTerm dimZero);
 
     return multiProjDegs;
 )
@@ -173,12 +173,25 @@ rationalMixedSegreZeta = {Method => MixedSegre, Terms => 0} >> opts -> (IdealLis
             error("Element in given list is not a homogeneous ideal.");
     );
 
-    -- Create list of variables used in ideals of IdealList
-    idealGens := flatten(apply(IdealList, I -> support I)); -- TODO: truncating issue may be from here
+    -- -- Create list of variables used in ideals of IdealList
+    -- idealVars := unique(flatten(apply(IdealList, I -> support I))); -- TODO: truncating issue may be from here
 
-    -- R := ring((IdealList)#0);
-    R := coefficientRing(ring((IdealList)#0))[idealGens]; -- TODO: truncating issue may be from here
-    n := dim R - 1;
+    -- -- R := ring((IdealList)#0);
+    -- R := coefficientRing(ring((IdealList)#0))[idealVars]; -- TODO: truncating issue may be from here
+    -- n := dim R - 1;
+    -- r := length(IdealList);
+
+    -- -- Create list of number of generators of each ideal in IdealList
+    -- m := for I in IdealList list (
+    --     numgens(I)
+    -- );
+
+    -- -- Compute minimal N for mixed Segre zeta function and extend R to R^N
+    -- N := max({n, r + sum(m) - 1}); -- TODO: issue here? with N being 1 smaller than it should be
+    -- RN := coefficientRing(R)[gens(R), x_(numgens R)..x_N];
+
+
+
     r := length(IdealList);
 
     -- Create list of number of generators of each ideal in IdealList
@@ -186,9 +199,31 @@ rationalMixedSegreZeta = {Method => MixedSegre, Terms => 0} >> opts -> (IdealLis
         numgens(I)
     );
 
-    -- Compute minimal N for mixed Segre zeta function and extend R to R^N
-    N := max({n, r + sum(m) - 1}); -- TODO: issue here? with N being 1 smaller than it should be
-    RN := coefficientRing(R)[gens(R), x_(numgens R)..x_N];
+    N := null;
+    RN := null;
+
+    if opts.Method == Tilde then (
+        N = product(m);
+        RN = coefficientRing(R)[x_0..x_N];
+    ) else if (r + sum(m) - 1 >= n) then (
+        N = r + sum(m) - 1;
+        RN = coefficientRing(R)[x_0..x_N];
+    ) else (
+        N = r + sum(m) - 1;
+        idealVars := rsort(unique(flatten(apply(IdealList, I -> support I))));
+        N = N - length(idealVars);
+        if (N <= 0) then (
+            RN = coefficientRing(R)[idealVars];
+        ) else (
+            additionalVars = take(N + 1, rsort(toList(set(gens R) - set(idealVars))));
+            idealVars = rsort(join(idealVars, additionalVars));
+            RN = coefficientRing(R)[idealVars];
+        );
+    );
+
+
+
+
     
     -- Move ideals to extended ring R^N
     IdealList = apply(IdealList, I ->
@@ -202,23 +237,23 @@ rationalMixedSegreZeta = {Method => MixedSegre, Terms => 0} >> opts -> (IdealLis
     zetaFunction := null;
 
     if opts.Method == MixedSegre then (
-        -- Compute denominator of mixed Segre zeta function and also used to compute numerator
+        -- Compute denominator of mixed Segre zeta function that is also used when computing numerator
         genDegrees := apply(IdealList, I -> flatten(degrees(I)) );
         P := product( length genDegrees, i -> product(length(genDegrees#i), j -> (1 + genDegrees#i#j * A_0 * A_(i + 1))) );
 
         zetaNumerator := sub(mixedSegreClass(IdealList, Expansion => Binom), A) * P;
-        -- zetaFunction = {zetaNumerator(1), P(1)};
+
         zetaFunction = expression(zetaNumerator(1)) / expression(factor(P(1)));
     ) else (
-        -- Compute denominator of mixed Segre zeta function and also used to compute numerator
+        -- Compute denominator of mixed Segre zeta function that is also used when computing numerator
         genDegrees := flatten(degrees(product(IdealList)));
         P := product(length(genDegrees), j -> (1 + genDegrees#j * A_0 * A_1));
 
+        -- Create new Chow ring where variables t_i are evaluated at t
         B := ZZ(monoid[H, t]);
         B = B / ideal(B_0^(N + 1));
 
         zetaNumerator := sub(mixedSegreClass(IdealList, Method => Tilde), A);
-        zetaNumerator = sub(zetaNumerator, {A_0 => B_0, A_1 => B_1, A_2 => B_1});
 
         -- Create mapping to move from Chow ring A to Chow ring B
         subsList := apply(length(gens A), i -> 
@@ -229,11 +264,9 @@ rationalMixedSegreZeta = {Method => MixedSegre, Terms => 0} >> opts -> (IdealLis
             )
         );
 
-        zetaNumerator = zetaNumerator * sub(P, subsList);
-        -- zetaFunction = {zetaNumerator(1), (sub(P, subsList))(1) };
+        zetaNumerator = sub(zetaNumerator, subsList) * sub(P, subsList);
         zetaFunction = expression(zetaNumerator(1)) / expression(factor((sub(P, subsList))(1)));
     );
-
 
     if opts.Terms == 0 then (
         return zetaFunction;
@@ -246,25 +279,33 @@ rationalMixedSegreZeta = {Method => MixedSegre, Terms => 0} >> opts -> (IdealLis
 )
 
 seriesExpansion = (genFunc, int) -> (
-    if (not instance(genFunc, List)) or (length(genFunc) != 2) or 
-        (not (instance(class(genFunc#0), QuotientRing) or instance(class(genFunc#1), QuotientRing))) then (
-            error("First input is not a list of two polynomials.");
+    if (not instance(genFunc, Divide)) and ((not instance(genFunc, List)) or (length(genFunc) != 2)) then (
+        error("Invalid first input given. First input must be of class Divide or a list of two polynomials.");
     );
-
-    -- if (not instance(genFunc, Divide)) then (
-    --     error("Invalid rational function given. First input must be of class Divide.");
-    -- );
 
     if (int < 0) or (not instance(int, ZZ)) then (
         error("Invalid value for desired maximum term degree.");
     );
 
-    numer := genFunc#0;
-    denom := factor(genFunc#1);
-    R := ring(numer);
-    -- numer := numerator(genFunc);
-    -- denom := denominator(genFunc);
-    -- R := ring(denom#0#0);
+    numer := null;
+    denom := null;
+    R := null;
+
+    if instance(genFunc, List) then (
+        numer = genFunc#0;
+        denom = factor(genFunc#1);
+        R = ring(numer);
+    ) else (
+        numer = numerator(genFunc);
+        denom = denominator(genFunc);
+        R = ring(denom#0#0);
+        use R;
+
+        -- Convert numer and denom to strings then take value of them
+        -- so they are polynomials in R and no longer have type Expression
+        numer = value(toString(numer));
+        denom = factor(value(toString(denom)));
+    );
 
     -- Product of first n terms of each generating function
     expandedProduct := product(
