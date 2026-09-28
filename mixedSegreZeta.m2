@@ -173,25 +173,8 @@ rationalMixedSegreZeta = {Method => MixedSegre, Terms => 0} >> opts -> (IdealLis
             error("Element in given list is not a homogeneous ideal.");
     );
 
-    -- -- Create list of variables used in ideals of IdealList
-    -- idealVars := unique(flatten(apply(IdealList, I -> support I))); -- TODO: truncating issue may be from here
-
-    -- -- R := ring((IdealList)#0);
-    -- R := coefficientRing(ring((IdealList)#0))[idealVars]; -- TODO: truncating issue may be from here
-    -- n := dim R - 1;
-    -- r := length(IdealList);
-
-    -- -- Create list of number of generators of each ideal in IdealList
-    -- m := for I in IdealList list (
-    --     numgens(I)
-    -- );
-
-    -- -- Compute minimal N for mixed Segre zeta function and extend R to R^N
-    -- N := max({n, r + sum(m) - 1}); -- TODO: issue here? with N being 1 smaller than it should be
-    -- RN := coefficientRing(R)[gens(R), x_(numgens R)..x_N];
-
-
-
+    R := ring((IdealList)#0);
+    n := dim R - 1;
     r := length(IdealList);
 
     -- Create list of number of generators of each ideal in IdealList
@@ -202,33 +185,48 @@ rationalMixedSegreZeta = {Method => MixedSegre, Terms => 0} >> opts -> (IdealLis
     N := null;
     RN := null;
 
+    -- Set up the "large enough" ring R^N required by the numerator of the (mixed) Segre zeta function
     if opts.Method == Tilde then (
-        N = product(m);
-        RN = coefficientRing(R)[x_0..x_N];
+        -- Required value for N must not truncate/eliminate variables in generators of I
+        idealVars := unique(flatten(apply(IdealList, I -> support I)));
+        N = max(product(m), length(idealVars) - 1);
+
+        if N > (length(idealVars) - 1) then (
+            remainingRingVars := rsort(toList(set(gens R) - set(idealVars)));
+            
+            if N >= (length(remainingRingVars) + length(idealVars) - 1) then (
+                RN = coefficientRing(R)[x_0..x_N];
+            ) else (
+                additionalVars = take(N - (length(idealVars) - 1), remainingRingVars);
+                idealVars = rsort(join(idealVars, additionalVars));
+                RN = coefficientRing(R)[idealVars];
+            );
+        ) else (
+            RN = coefficientRing(R)[idealVars];
+        );
     ) else if (r + sum(m) - 1 >= n) then (
         N = r + sum(m) - 1;
         RN = coefficientRing(R)[x_0..x_N];
     ) else (
         N = r + sum(m) - 1;
         idealVars := rsort(unique(flatten(apply(IdealList, I -> support I))));
-        N = N - length(idealVars);
-        if (N <= 0) then (
+        varsNeeded = N - length(idealVars);
+
+        if (varsNeeded <= 0) then (
             RN = coefficientRing(R)[idealVars];
+            N = length(idealVars) - 1;
         ) else (
-            additionalVars = take(N + 1, rsort(toList(set(gens R) - set(idealVars))));
+            additionalVars = take(varsNeeded + 1, rsort(toList(set(gens R) - set(idealVars))));
             idealVars = rsort(join(idealVars, additionalVars));
             RN = coefficientRing(R)[idealVars];
         );
     );
-
-
-
-
     
     -- Move ideals to extended ring R^N
     IdealList = apply(IdealList, I ->
         I = sub(I, RN)
     );
+
 
     -- Create Chow ring
     A := ZZ(monoid[H,t_1..t_r]);
