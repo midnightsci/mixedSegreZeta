@@ -210,13 +210,13 @@ rationalMixedSegreZeta = {Method => MixedSegre, Terms => 0} >> opts -> (IdealLis
     ) else (
         N = r + sum(m) - 1;
         idealVars := rsort(unique(flatten(apply(IdealList, I -> support I))));
-        varsNeeded = N - length(idealVars);
+        varsNeeded = N - length(idealVars) + 1;
 
         if (varsNeeded <= 0) then (
             RN = coefficientRing(R)[idealVars];
             N = length(idealVars) - 1;
         ) else (
-            additionalVars = take(varsNeeded + 1, rsort(toList(set(gens R) - set(idealVars))));
+            additionalVars = take(rsort(toList(set(gens R) - set(idealVars))), varsNeeded + 1);
             idealVars = rsort(join(idealVars, additionalVars));
             RN = coefficientRing(R)[idealVars];
         );
@@ -226,7 +226,6 @@ rationalMixedSegreZeta = {Method => MixedSegre, Terms => 0} >> opts -> (IdealLis
     IdealList = apply(IdealList, I ->
         I = sub(I, RN)
     );
-
 
     -- Create Chow ring
     A := ZZ(monoid[H,t_1..t_r]);
